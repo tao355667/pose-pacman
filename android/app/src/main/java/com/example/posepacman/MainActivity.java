@@ -1,4 +1,4 @@
-package com.example.aiobjdetector;
+package com.example.posepacman;
 
 import com.getcapacitor.BridgeActivity;
 
