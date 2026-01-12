@@ -1,0 +1,365 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>摄像头测试</title>
+    <style>
+        body {
+            margin: 0;
+            padding: 20px;
+            font-family: Arial, sans-serif;
+            background: #f0f0f0;
+        }
+        .container {
+            max-width: 800px;
+            margin: 0 auto;
+            background: white;
+            padding: 20px;
+            border-radius: 8px;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.1);
+        }
+        h1 {
+            color: #333;
+            text-align: center;
+        }
+        video {
+            width: 100%;
+            max-width: 640px;
+            min-height: 480px;
+            height: auto;
+            background: #000;
+            border-radius: 8px;
+            display: block;
+            margin: 20px auto;
+            border: 3px solid #4CAF50;
+            object-fit: contain;
+        }
+        video:empty {
+            background: repeating-linear-gradient(
+                45deg,
+                #222,
+                #222 10px,
+                #333 10px,
+                #333 20px
+            );
+        }
+        button {
+            display: block;
+            margin: 10px auto;
+            padding: 12px 30px;
+            font-size: 16px;
+            background: #4CAF50;
+            color: white;
+            border: none;
+            border-radius: 5px;
+            cursor: pointer;
+        }
+        button:hover {
+            background: #45a049;
+        }
+        button:disabled {
+            background: #ccc;
+            cursor: not-allowed;
+        }
+        .info {
+            background: #e3f2fd;
+            padding: 15px;
+            border-radius: 5px;
+            margin: 10px 0;
+        }
+        .error {
+            background: #ffebee;
+            color: #c62828;
+            padding: 15px;
+            border-radius: 5px;
+            margin: 10px 0;
+        }
+        .success {
+            background: #e8f5e9;
+            color: #2e7d32;
+            padding: 15px;
+            border-radius: 5px;
+            margin: 10px 0;
+        }
+        .log {
+            background: #f5f5f5;
+            padding: 10px;
+            border-radius: 5px;
+            font-family: monospace;
+            font-size: 12px;
+            max-height: 300px;
+            overflow-y: auto;
+            margin: 10px 0;
+        }
+        .log div {
+            margin: 2px 0;
+        }
+        select {
+            width: 100%;
+            padding: 8px;
+            margin-top: 5px;
+            font-size: 14px;
+            border: 1px solid #ddd;
+            border-radius: 4px;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>🎥 摄像头直接测试</h1>
+        
+        <div class="info">
+            <strong>说明：</strong>这是一个简化的摄像头测试页面，用于排查摄像头访问问题。
+        </div>
+
+        <div class="info">
+            <label for="cameraSelect"><strong>选择摄像头：</strong></label>
+            <select id="cameraSelect">
+                <option value="">正在加载摄像头列表...</option>
+            </select>
+        </div>
+
+        <button id="startBtn" onclick="startCamera()">启动摄像头</button>
+        <button id="stopBtn" onclick="stopCamera()" disabled>停止摄像头</button>
+
+        <video id="video" autoplay playsinline muted></video>
+
+        <div id="status"></div>
+        <div class="log" id="log"></div>
+
+        <div class="info">
+            <h3>常见问题解决：</h3>
+            <ol>
+                <li>选择笔记本内置摄像头（不要选择虚拟摄像头）</li>
+                <li>关闭所有使用摄像头的应用（Teams、Zoom等）</li>
+                <li>检查Windows设置 → 隐私和安全性 → 相机 → 确保已开启</li>
+                <li>如果弹窗出现，点击"允许"</li>
+            </ol>
+        </div>
+    </div>
+
+    <script>
+        let stream = null;
+        const video = document.getElementById('video');
+        const startBtn = document.getElementById('startBtn');
+        const stopBtn = document.getElementById('stopBtn');
+        const statusDiv = document.getElementById('status');
+        const logDiv = document.getElementById('log');
+        const cameraSelect = document.getElementById('cameraSelect');
+
+        function log(message, type = 'info') {
+            const time = new Date().toLocaleTimeString();
+            const div = document.createElement('div');
+            div.textContent = `[${time}] ${message}`;
+            div.style.color = type === 'error' ? 'red' : type === 'success' ? 'green' : 'black';
+            logDiv.appendChild(div);
+            logDiv.scrollTop = logDiv.scrollHeight;
+            console.log(message);
+        }
+
+        function showStatus(message, type = 'info') {
+            statusDiv.className = type;
+            statusDiv.textContent = message;
+        }
+
+        // 加载可用的摄像头列表
+        async function loadCameras() {
+            try {
+                log('正在加载摄像头列表...');
+                
+                // 先请求一次权限，这样才能列出设备标签
+                const tempStream = await navigator.mediaDevices.getUserMedia({ video: true });
+                tempStream.getTracks().forEach(track => track.stop());
+                
+                const devices = await navigator.mediaDevices.enumerateDevices();
+                const videoDevices = devices.filter(device => device.kind === 'videoinput');
+                
+                log(`找到 ${videoDevices.length} 个摄像头设备`);
+                
+                cameraSelect.innerHTML = '';
+                videoDevices.forEach((device, index) => {
+                    const option = document.createElement('option');
+                    option.value = device.deviceId;
+                    option.textContent = device.label || `摄像头 ${index + 1}`;
+                    cameraSelect.appendChild(option);
+                    log(`  - ${option.textContent}`);
+                });
+                
+                if (videoDevices.length === 0) {
+                    cameraSelect.innerHTML = '<option value="">未找到摄像头</option>';
+                    log('⚠ 未找到任何摄像头设备', 'error');
+                } else {
+                    log('✓ 摄像头列表加载完成', 'success');
+                    showStatus('请选择摄像头后点击"启动摄像头"', 'info');
+                }
+            } catch (error) {
+                log('加载摄像头列表失败: ' + error.message, 'error');
+                cameraSelect.innerHTML = '<option value="">加载失败，请点击启动后选择</option>';
+            }
+        }
+
+        async function startCamera() {
+            try {
+                log('开始请求摄像头权限...');
+                showStatus('正在请求摄像头权限...', 'info');
+
+                // 检查浏览器支持
+                if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+                    throw new Error('您的浏览器不支持摄像头访问');
+                }
+                log('✓ 浏览器支持摄像头API', 'success');
+
+                // 获取选中的摄像头
+                const selectedDeviceId = cameraSelect.value;
+                
+                // 请求摄像头
+                const constraints = {
+                    video: selectedDeviceId ? {
+                        deviceId: { exact: selectedDeviceId },
+                        width: { ideal: 1280 },
+                        height: { ideal: 720 }
+                    } : {
+                        width: { ideal: 1280 },
+                        height: { ideal: 720 }
+                    },
+                    audio: false
+                };
+                
+                log('发送 getUserMedia 请求...');
+                log('约束条件: ' + JSON.stringify(constraints));
+                
+                stream = await navigator.mediaDevices.getUserMedia(constraints);
+                
+                log('✓ 摄像头访问成功！', 'success');
+                showStatus('✓ 摄像头访问成功！', 'success');
+
+                // 显示stream信息
+                const tracks = stream.getVideoTracks();
+                log(`视频轨道数量: ${tracks.length}`);
+                if (tracks.length > 0) {
+                    const track = tracks[0];
+                    log(`轨道标签: ${track.label}`);
+                    log(`轨道状态: ${track.readyState}`);
+                    log(`轨道启用: ${track.enabled}`);
+                    const settings = track.getSettings();
+                    log(`分辨率: ${settings.width}x${settings.height}`);
+                }
+
+                // 附加到video元素
+                video.srcObject = stream;
+                log('Stream已附加到video元素');
+
+                // 监听video事件
+                video.onloadedmetadata = () => {
+                    log(`✓ 视频元数据加载: ${video.videoWidth}x${video.videoHeight}`, 'success');
+                };
+
+                video.onplay = () => {
+                    log('✓ 视频开始播放', 'success');
+                    showStatus('✓ 摄像头正在运行！视频已显示！', 'success');
+                    
+                    // 检查video实际渲染尺寸
+                    setTimeout(() => {
+                        log(`Video元素尺寸: ${video.offsetWidth}x${video.offsetHeight}`);
+                        log(`Video内容尺寸: ${video.videoWidth}x${video.videoHeight}`);
+                        log(`Video paused: ${video.paused}`);
+                        log(`Video readyState: ${video.readyState}`);
+                        log(`Video srcObject: ${!!video.srcObject}`);
+                        
+                        if (video.videoWidth === 0 || video.videoHeight === 0) {
+                            log('⚠ 警告：视频内容尺寸为0！可能是虚拟摄像头未输出画面', 'error');
+                            showStatus('⚠ 摄像头已连接，但没有画面输出。请尝试选择其他摄像头。', 'error');
+                        }
+                    }, 500);
+                };
+
+                video.onerror = (e) => {
+                    log('✗ 视频错误: ' + e, 'error');
+                };
+
+                // 等待播放
+                await video.play();
+                
+                startBtn.disabled = true;
+                stopBtn.disabled = false;
+
+            } catch (error) {
+                log('✗ 错误: ' + error.message, 'error');
+                console.error('完整错误:', error);
+                
+                let errorMsg = '摄像头访问失败: ';
+                if (error.name === 'NotAllowedError') {
+                    errorMsg += '用户拒绝了摄像头权限。请刷新页面重试，并在弹窗中点击"允许"。';
+                } else if (error.name === 'NotFoundError') {
+                    errorMsg += '未找到摄像头设备。请确保摄像头已连接。';
+                } else if (error.name === 'NotReadableError') {
+                    errorMsg += '摄像头正被其他应用占用。请关闭其他使用摄像头的程序（如Teams、Zoom、Skype）。';
+                } else if (error.name === 'OverconstrainedError') {
+                    errorMsg += '摄像头不支持请求的分辨率。';
+                } else if (error.name === 'SecurityError') {
+                    errorMsg += '安全错误。请确保使用 HTTPS 或 localhost。';
+                } else {
+                    errorMsg += error.message;
+                }
+                
+                showStatus(errorMsg, 'error');
+            }
+        }
+
+        function stopCamera() {
+            if (stream) {
+                stream.getTracks().forEach(track => {
+                    track.stop();
+                    log('停止轨道: ' + track.label);
+                });
+                stream = null;
+                video.srcObject = null;
+                log('✓ 摄像头已停止', 'success');
+                showStatus('摄像头已停止', 'info');
+                startBtn.disabled = false;
+                stopBtn.disabled = true;
+            }
+        }
+
+        // 页面加载时的检查
+        window.onload = async () => {
+            log('=== 摄像头测试页面已加载 ===');
+            log('浏览器: ' + navigator.userAgent);
+            log('协议: ' + window.location.protocol);
+            
+            if (!navigator.mediaDevices) {
+                showStatus('✗ 浏览器不支持摄像头API', 'error');
+                log('✗ navigator.mediaDevices 不存在', 'error');
+            } else {
+                log('✓ navigator.mediaDevices 可用');
+            }
+
+            // 检查已有权限
+            if (navigator.permissions && navigator.permissions.query) {
+                try {
+                    const result = await navigator.permissions.query({ name: 'camera' });
+                    log('当前摄像头权限状态: ' + result.state);
+                    
+                    if (result.state === 'granted') {
+                        log('✓ 摄像头权限已授予');
+                        await loadCameras();
+                    } else if (result.state === 'denied') {
+                        log('✗ 摄像头权限被拒绝', 'error');
+                        showStatus('摄像头权限被拒绝。请在浏览器设置中允许摄像头访问。', 'error');
+                    } else {
+                        log('⚠ 摄像头权限状态: ' + result.state);
+                        showStatus('点击"启动摄像头"按钮以请求权限', 'info');
+                    }
+                } catch (err) {
+                    log('无法查询权限状态: ' + err.message);
+                    await loadCameras();
+                }
+            } else {
+                // 如果无法查询权限，直接尝试加载
+                await loadCameras();
+            }
+        };
+    </script>
+</body>
+</html>
